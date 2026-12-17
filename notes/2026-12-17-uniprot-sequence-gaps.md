@@ -66,3 +66,12 @@ strains), not wrong proteins. That is the measured agreement, not a guarantee.
 - The 6 no-hit species need a decision: drop them, or pull a sequence from
   NCBI/IMG instead, where the gene may be annotated when UniProt has nothing.
 - The 8 gap rows with a blank paralog label need one.
+
+## One caveat about keying
+
+`fill-sequences` matches candidates to rows by `mura_id`, and those IDs are
+generated from the sheet's text. If a species or paralog is renamed upstream
+and the table is re-imported, the ID changes and a previously filled row will
+look like a new gap. `data/species.csv` is the master copy from here on, so
+edit that rather than re-importing the sheet; where a row has a locus tag or
+accession, its ID is stable anyway.
