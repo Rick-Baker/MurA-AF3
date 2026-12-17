@@ -1,0 +1,29 @@
+[project]
+name = "mura"
+version = "0.1.0"
+description = "AlphaFold 3 analysis of MurA / MurZ multimerization across bacteria"
+readme = "README.md"
+requires-python = ">=3.10"
+# No third-party packages are needed yet: everything uses the Python standard
+# library (sqlite3, json, csv, argparse). Add runtime packages here with
+# `uv add <package>` when you need them.
+dependencies = []
+
+[project.scripts]
+# This line creates the `mura` command. Typing `uv run mura ...` in the
+# terminal calls the function main() in src/mura/cli.py.
+mura = "mura.cli:main"
+
+[dependency-groups]
+# Tools only needed while developing (not to run the analysis).
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mura"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
