@@ -14,6 +14,7 @@ MurA-AF3/
 │   ├── models.py       #   what a species/sequence record is, and its validation
 │   ├── species_table.py#   reading and writing the species CSV
 │   ├── db.py           #   the SQLite database and its schema
+│   ├── uniprot.py      #   finding candidate sequences in UniProt
 │   ├── jobs.py         #   stage 1: write AF3 input JSON
 │   ├── execute.py      #   stage 2: run AF3 on the HPC (not built yet)
 │   └── ingest.py       #   stage 3: read AF3 output back in

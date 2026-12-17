@@ -14,7 +14,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import db, ingest, jobs, sheet, species_table
+from . import db, ingest, jobs, sheet, species_table, uniprot
 
 DEFAULT_DB = Path("data/mura.db")
 
@@ -76,6 +76,49 @@ def cmd_import_sheet(args) -> int:
         n = db.store_sheet_iptm(conn, imported.iptm_values)
         conn.close()
         print(f"Imported them into {args.db}, with {n} ipTM value(s) already in the sheet")
+    return 0
+
+
+def cmd_fill_sequences(args) -> int:
+    """Look up candidate sequences from UniProt for rows that have none.
+
+    Writes a filled copy of the table and an evidence file beside it. The input
+    is never changed, and nothing it produces is treated as verified.
+    """
+    records = species_table.read_species_csv(args.csv)
+    gaps = [r for r in records if not r.has_sequence]
+    print(f"{len(records)} rows, {len(gaps)} with no sequence yet")
+    if not gaps:
+        print("Nothing to look up.")
+        return 0
+
+    def progress(n, total, cand):
+        if cand.found:
+            detail = f"{cand.accession} ({cand.length} aa, {cand.reviewed})"
+        else:
+            detail = cand.status
+        print(f"  [{n}/{total}] {cand.species}: {detail}", file=sys.stderr)
+
+    candidates = uniprot.fill_missing(records, cache_dir=args.cache_dir,
+                                      limit=args.limit, progress=progress)
+    found = [c for c in candidates if c.found]
+    filled = uniprot.apply_candidates(records, candidates)
+    sheet.write_species_csv(filled, args.output)
+    uniprot.write_evidence_csv(candidates, args.evidence)
+
+    print(f"\nFound a candidate for {len(found)} of {len(candidates)} rows")
+    print(f"Wrote the filled table to {args.output}")
+    print(f"Wrote the evidence for every candidate to {args.evidence}")
+    flagged = [c for c in found if c.notes]
+    if flagged:
+        print(f"\n{len(flagged)} candidate(s) need your eye before use:")
+        for cand in flagged:
+            print(f"  {cand.species} -> {cand.accession}: {'; '.join(cand.notes)}")
+    for cand in candidates:
+        if not cand.found:
+            print(f"  {cand.species}: {'; '.join(cand.notes) or cand.status}")
+    print("\nEvery filled row is marked CANDIDATE - UNVERIFIED in its notes column. "
+          "Check them against the UniProt links before folding anything.")
     return 0
 
 
@@ -185,6 +228,28 @@ def build_parser() -> argparse.ArgumentParser:
                    help="only write the CSV, don't touch the database")
     add_db_option(p)
     p.set_defaults(func=cmd_import_sheet)
+
+    p = sub.add_parser(
+        "fill-sequences",
+        help="look up candidate MurA/MurZ sequences in UniProt for rows with none",
+    )
+    p.add_argument("csv", type=Path, nargs="?", default=Path("data/species.csv"),
+                   help="the species CSV file (default: data/species.csv)")
+    p.add_argument("-o", "--output", type=Path,
+                   default=Path("data/species_with_candidates.csv"),
+                   help="where to write the filled copy "
+                        "(default: data/species_with_candidates.csv). The input is "
+                        "never changed.")
+    p.add_argument("--evidence", type=Path,
+                   default=Path("data/uniprot_candidates.csv"),
+                   help="where to write the evidence for every candidate "
+                        "(default: data/uniprot_candidates.csv)")
+    p.add_argument("--cache-dir", type=Path, default=Path("data/.uniprot-cache"),
+                   help="cache UniProt responses here so a rerun is quick and "
+                        "gives the same answer (default: data/.uniprot-cache)")
+    p.add_argument("--limit", type=int, default=0,
+                   help="only look up the first N rows, for a quick test")
+    p.set_defaults(func=cmd_fill_sequences)
 
     p = sub.add_parser("make-jobs", help="write AF3 input JSON files from a species CSV")
     p.add_argument("csv", type=Path, help="the species CSV file")

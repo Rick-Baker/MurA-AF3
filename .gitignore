@@ -11,6 +11,11 @@ dist/
 # Keep them in data/ (or on the HPC scratch space) and back them up separately.
 data/*
 !data/README.md
+# ...except the sequence table itself, which is small text, is what every
+# prediction is keyed to, and is worth having a history of.
+!data/species.csv
+!data/species_with_candidates.csv
+!data/uniprot_candidates.csv
 *.db
 *.sqlite
 *.zip
