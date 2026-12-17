@@ -127,10 +127,50 @@ These files work both ways:
 Keep the `<mura_id>_x<copies>` job names: that's how results get linked back
 to the right species automatically.
 
-### Step 4 — run the predictions
+### Step 4 — run the predictions on Longleaf
 
-Still manual for now. `uv run mura submit` exists but stops with a message
-saying what we need to know about your HPC first.
+```bash
+uv run mura submit data/jobs --name mura_screen --dry-run
+```
+
+That builds `data/runs/mura_screen/` and writes a Slurm **array** script
+modelled on your working submission: `a100-gpu`, `gpu_access`, one GPU, 40 GB,
+2 days, `conda activate af3`, then
+`/proj/kuhl_lab/alphafold3/run/run_af3.py --input_dir ... --output_dir ...
+--run_mmseqs`.
+
+An array is one job with many tasks, so you submit once instead of editing a
+script per protein. The inputs are split across tasks, each task getting its
+own input and output folder:
+
+```
+data/runs/mura_screen/
+  submit.sh            # the array script
+  manifest.csv         # which prediction ran in which task
+  inputs/task-0001/    # the JSONs that task folds
+  outputs/task-0001/   # where AF3 writes its results
+  logs/                # one Slurm log per task
+```
+
+Drop `--dry-run` to submit from Longleaf, or copy the folder there and run
+`sbatch submit.sh` yourself. Either way the whole run is one directory you can
+move, keep or delete.
+
+Useful options (`uv run mura submit --help` lists them all):
+
+```bash
+--per-task 4           # predictions per task; default fits Slurm's 1,001 limit
+--max-concurrent 20    # how many tasks run at once (default 20)
+--time 12:00:00        # walltime per task
+--no-mmseqs            # leave off --run_mmseqs
+--mail-user you@unc.edu  # Slurm notifications (off by default)
+```
+
+Start with a handful rather than all 1,134: make the jobs for a few species,
+submit those, check one output folder, then scale up.
+
+If a task fails, `manifest.csv` says which predictions were in it, so you can
+rerun just that one: `sbatch --array=37 submit.sh`.
 
 ### Step 5 — read the results back in
 
@@ -194,17 +234,17 @@ tells you at once if something broke.
 | Google Sheet converter | `src/mura/sheet.py` | working |
 | Database | `src/mura/db.py` | working |
 | Job generation (AF3 JSON) | `src/mura/jobs.py` | working |
-| Job execution on HPC | `src/mura/execute.py` | **not built** — needs your scheduler details |
+| Job execution on HPC | `src/mura/execute.py` | working (Slurm array; untested on Longleaf itself) |
 | Results ingestion | `src/mura/ingest.py` | working |
 | Structure webserver | — | out of scope for now |
 
 ### What we need from you to go further
 
-Both are marked `TODO(Rick)` in the code:
-
-1. **Your HPC setup** — which scheduler (SLURM, PBS, SGE...), how AF3 is
-   installed there, where the weights and sequence databases live, and the GPU
-   queue name. Needed for `src/mura/execute.py`.
+1. **A first real submission on Longleaf.** The array script matches your
+   working one, but it has only been checked here, not run on the cluster.
+   Submit a small batch and see whether `run_af3.py` is happy being pointed at
+   a folder of several JSONs, and whether 2 days is enough walltime for the
+   number of predictions per task.
 2. **The flagged isoform labels** — a few rows where the paralog label gives
    two names from different families (`MurA2/MurA`, `MurA1/ MurZ`,
    `MurA2/MurAA`, `MurA1/MurAB`). They're imported with the isoform left as

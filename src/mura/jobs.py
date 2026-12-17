@@ -51,15 +51,24 @@ def chain_ids(n: int) -> list[str]:
 
 
 def build_af3_input(record: Species, copies: int, seeds=DEFAULT_SEEDS) -> dict:
-    """Build the AF3 input (as a Python dict) for a homo-oligomer."""
+    """Build the AF3 input (as a Python dict) for a homo-oligomer.
+
+    The shape here copies Rick's known-good file exactly: one ``protein`` entry
+    per chain with ``"id"`` as a single letter, ``"version": 3``, and an empty
+    ``bondedAtomPairs``. AF3 also accepts one entry with a list of chain IDs
+    (``"id": ["A", "B"]``), which is more compact, but we match the form his
+    local install is known to accept rather than assume.
+    """
     return {
         "name": job_name(record.mura_id, copies),
         "modelSeeds": list(seeds),
         "sequences": [
-            {"protein": {"id": chain_ids(copies), "sequence": record.sequence}}
+            {"protein": {"id": chain, "sequence": record.sequence}}
+            for chain in chain_ids(copies)
         ],
+        "bondedAtomPairs": [],
         "dialect": "alphafold3",
-        "version": 1,
+        "version": 3,
     }
 
 

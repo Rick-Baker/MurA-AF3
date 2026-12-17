@@ -30,16 +30,26 @@ def test_job_name_round_trip():
     assert jobs.parse_job_name("some_hand_named_job") is None
 
 
-def test_build_af3_input_uses_one_entry_with_several_chain_ids():
+def test_build_af3_input_matches_the_known_good_shape():
+    """One protein entry per chain, as in the file Rick's AF3 install accepts."""
     rec = Species(mura_id="SAUR_MurA", species="Staphylococcus aureus",
                   sequence=SEQ, isoform="MurA")
     job = jobs.build_af3_input(rec, 4)
     assert job["name"] == "SAUR_MurA_x4"
     assert job["dialect"] == "alphafold3"
-    assert len(job["sequences"]) == 1
-    protein = job["sequences"][0]["protein"]
-    assert protein["id"] == ["A", "B", "C", "D"]
-    assert protein["sequence"] == SEQ
+    assert job["version"] == 3
+    assert job["bondedAtomPairs"] == []
+    assert job["modelSeeds"] == [1]
+    assert len(job["sequences"]) == 4
+    assert [e["protein"]["id"] for e in job["sequences"]] == ["A", "B", "C", "D"]
+    assert all(e["protein"]["sequence"] == SEQ for e in job["sequences"])
+
+
+def test_monomer_input_has_a_single_chain():
+    rec = Species(mura_id="SAUR_MurA", species="Staphylococcus aureus",
+                  sequence=SEQ, isoform="MurA")
+    job = jobs.build_af3_input(rec, 1)
+    assert [e["protein"]["id"] for e in job["sequences"]] == ["A"]
 
 
 def test_parse_summary_confidences_reads_metrics_and_interchain_pae():

@@ -160,3 +160,29 @@ values never make a job look done.
 
 ColabFold and Chai results are recorded as their own `source` values. We don't
 parse those tools' output, so those rows will only ever come from the sheet.
+
+## Why the submission is one array job
+
+`src/mura/execute.py` writes a Slurm array rather than ~1,100 separate
+submissions. Three reasons:
+
+* One `sbatch` instead of a loop, and one job ID to watch with `squeue`.
+* A queued array task starts as soon as a GPU frees up. Separate jobs spend
+  most of their life waiting to be scheduled, and a thousand pending jobs is
+  also the kind of thing that annoys cluster admins.
+* `--max-concurrent` (Slurm's `%` suffix) caps how much of the partition the
+  run takes at once, so a screen of this size doesn't monopolise the queue.
+
+Slurm caps array size (`MaxArraySize`, commonly 1,001), so with more
+predictions than that, several share a task: `run_af3.py` takes a directory, so
+a task simply folds every JSON in its own input folder in sequence. That is
+also why walltime is per task, not per prediction — worth watching on the
+first run.
+
+`manifest.csv` records which prediction went into which task. Without it, a
+single failed task out of several hundred would mean searching the logs to work
+out what was lost.
+
+The script is written to the run directory rather than kept as a template in
+the repository, so each run carries the exact script that produced it. If you
+change a setting, the next run's script shows it; the old one is still there.

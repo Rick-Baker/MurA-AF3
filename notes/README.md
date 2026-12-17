@@ -12,3 +12,5 @@ Suggested: one file per topic or per batch of runs, named with the date, e.g.
 * decisions about the species list, isoform assignments, or the schema
 
 `2026-12-17-project-start.md` has the starting point of the project.
+`2026-12-17-server-vs-longleaf.md` compares the AF3 server and Longleaf ipTM
+values and explains why the difference matters for the screen.

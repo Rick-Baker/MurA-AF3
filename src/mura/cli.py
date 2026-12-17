@@ -19,6 +19,13 @@ from . import db, ingest, jobs, sheet, species_table
 DEFAULT_DB = Path("data/mura.db")
 
 
+def execute_max_array() -> int:
+    """Slurm's array-size limit, used in a --help string."""
+    from .execute import MAX_ARRAY_TASKS
+
+    return MAX_ARRAY_TASKS
+
+
 # --- the commands -----------------------------------------------------------
 # Each function below handles one subcommand and returns an exit code
 # (0 = success). `args` holds the options the user typed.
@@ -135,15 +142,48 @@ def cmd_report(args) -> int:
 
 
 def cmd_submit(args) -> int:
-    job_files = sorted(args.jobs_dir.glob("*.json"))
-    ingest_dir = args.output
-    try:
-        from .execute import submit_jobs
+    """Build a Slurm array run directory and (unless --dry-run) submit it."""
+    from . import execute
 
-        submit_jobs(job_files, ingest_dir)
-    except NotImplementedError as exc:
+    job_files = sorted(args.jobs_dir.glob("*.json"))
+    if not job_files:
+        print(f"No AF3 input JSON files in {args.jobs_dir}. Run 'mura make-jobs' first.",
+              file=sys.stderr)
+        return 1
+
+    config = execute.SlurmConfig(
+        job_name=args.name,
+        partition=args.partition,
+        qos=args.qos,
+        memory=args.mem,
+        walltime=args.time,
+        conda_env=args.conda_env,
+        af3_run_script=args.af3_script,
+        run_mmseqs=not args.no_mmseqs,
+        mail_user=args.mail_user,
+        max_concurrent=args.max_concurrent,
+    )
+    run_dir = args.run_dir or Path("data/runs") / args.name
+    prepared = execute.prepare_run(job_files, run_dir, config, per_task=args.per_task)
+
+    per_task = len(prepared.tasks[0])
+    print(f"Prepared {prepared.n_jobs} prediction(s) as {prepared.n_tasks} array task(s) "
+          f"of up to {per_task} in {prepared.run_dir}")
+    print(f"  script:   {prepared.script}")
+    print(f"  manifest: {prepared.run_dir / 'manifest.csv'}")
+
+    if args.dry_run:
+        print("Dry run, nothing submitted. To submit it yourself:")
+        print(f"    cd {prepared.run_dir} && sbatch submit.sh")
+        return 0
+
+    try:
+        print(execute.submit(prepared))
+    except RuntimeError as exc:
         print(f"{exc}", file=sys.stderr)
         return 1
+    print("When the array finishes, read the results in with:")
+    print(f"    uv run mura ingest {prepared.run_dir / 'outputs'} --source local_af3")
     return 0
 
 
@@ -196,9 +236,36 @@ def build_parser() -> argparse.ArgumentParser:
                    help="AF3 model seeds (default: 1)")
     p.set_defaults(func=cmd_make_jobs)
 
-    p = sub.add_parser("submit", help="submit AF3 jobs to the HPC (not built yet)")
-    p.add_argument("jobs_dir", type=Path, default=Path("data/jobs"), nargs="?")
-    p.add_argument("-o", "--output", type=Path, default=Path("data/af3_results"))
+    p = sub.add_parser(
+        "submit",
+        help="build a Slurm array run directory for AF3 and submit it",
+        description="Builds data/runs/<name>/ with the AF3 inputs split into array "
+                    "tasks, a submit.sh modelled on the script that works on "
+                    "Longleaf, and a manifest of which prediction ran where.",
+    )
+    p.add_argument("jobs_dir", type=Path, nargs="?", default=Path("data/jobs"),
+                   help="folder of AF3 input JSON files (default: data/jobs)")
+    p.add_argument("--name", default="mura_af3", help="Slurm job name and run folder name")
+    p.add_argument("--run-dir", type=Path, default=None,
+                   help="where to build the run (default: data/runs/<name>)")
+    p.add_argument("--per-task", type=int, default=None,
+                   help="predictions per array task (default: as few as fits "
+                        f"in Slurm's {execute_max_array()} task limit)")
+    p.add_argument("--max-concurrent", type=int, default=20,
+                   help="how many array tasks may run at once (default: 20)")
+    p.add_argument("--dry-run", action="store_true",
+                   help="write the run directory but don't call sbatch")
+    # Cluster settings, defaulting to Rick's working script.
+    p.add_argument("--partition", default="a100-gpu")
+    p.add_argument("--qos", default="gpu_access")
+    p.add_argument("--mem", default="40g")
+    p.add_argument("--time", default="02-00:00:00", help="walltime per array task")
+    p.add_argument("--conda-env", default="af3")
+    p.add_argument("--af3-script", default="/proj/kuhl_lab/alphafold3/run/run_af3.py")
+    p.add_argument("--no-mmseqs", action="store_true",
+                   help="leave off --run_mmseqs (see docs/layout.md on MSA pipelines)")
+    p.add_argument("--mail-user", default="",
+                   help="email for Slurm notifications (default: none)")
     p.set_defaults(func=cmd_submit)
 
     p = sub.add_parser("ingest", help="read AF3 result folders into the database")
