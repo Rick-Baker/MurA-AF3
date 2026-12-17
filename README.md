@@ -119,6 +119,27 @@ monomer and tetramer:
 uv run mura make-jobs data/species.csv -o data/jobs --copies 1 4
 ```
 
+Each file asks for **three seeds** (`"modelSeeds": [1, 2, 3]`), which gives
+3 × 5 = 15 models per prediction. All three seeds go in one file deliberately:
+`run_af3.py` searches the MSA once per file and then runs every seed against
+it, so three seeds in one file cost one MSA search where three files would cost
+three. With `--run_mmseqs` that search is the slow part.
+
+For a small test batch, name the entries you want:
+
+```bash
+uv run mura make-jobs data/species.csv --only SAUR_MurA BSUB_MurAA --copies 1 2 4
+```
+
+To add more seeds to something already run, point at the old outputs and the
+alignments are taken from the `*_data.json` AF3 left there, so no MSA search is
+needed (submit these with `--no-mmseqs`):
+
+```bash
+uv run mura make-jobs data/species.csv --only SAUR_MurA --seeds 4 5 6 \
+    --reuse-msa data/runs/mura_screen/outputs -o data/jobs_moreseeds
+```
+
 These files work both ways:
 
 * **alphafoldserver.com** — upload the JSON on the site.
@@ -195,9 +216,17 @@ it's safe to re-run whenever you download more.
 ### Step 6 — look at what you have
 
 ```bash
-uv run mura report                 # a table of the best model per job
+uv run mura report                 # ipTM mean and spread across seeds
+uv run mura report seeds           # one row per seed, when a job looks unstable
+uv run mura report models          # the top-ranked model of each job
+uv run mura report todo            # what hasn't been run yet
 uv run mura report --csv > summary.csv
 ```
+
+The default view is the one to read first. With three seeds per prediction,
+`mean_iptm` and `iptm_spread` together tell you whether a borderline score is
+real or just one lucky seed: an ipTM of 0.7 that every seed agrees on means
+something quite different from 0.7 as the average of 0.5 and 0.9.
 
 For anything more specific, query the database directly:
 

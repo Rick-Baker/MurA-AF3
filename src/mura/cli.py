@@ -88,9 +88,23 @@ def cmd_import_sheet(args) -> int:
 
 def cmd_make_jobs(args) -> int:
     records = species_table.read_species_csv(args.csv)
-    written = jobs.write_jobs(records, args.output, copies=args.copies, seeds=args.seeds)
+    if args.only:
+        wanted = set(args.only)
+        records = [r for r in records if r.mura_id in wanted]
+        unknown = wanted - {r.mura_id for r in records}
+        if unknown:
+            print(f"No such mura_id in {args.csv}: {', '.join(sorted(unknown))}",
+                  file=sys.stderr)
+            return 1
+    reused = jobs.count_reused(records, args.copies, args.reuse_msa)
+    written = jobs.write_jobs(records, args.output, copies=args.copies,
+                              seeds=args.seeds, reuse_msa_from=args.reuse_msa)
     skipped = [r.mura_id for r in records if not r.has_sequence]
-    print(f"Wrote {len(written)} AF3 input files to {args.output}")
+    print(f"Wrote {len(written)} AF3 input files to {args.output}, "
+          f"{len(args.seeds)} seed(s) each: {', '.join(str(s) for s in args.seeds)}")
+    if reused:
+        print(f"  {reused} of them reuse the MSA from an earlier run, so submit "
+              "those with --no-mmseqs")
     if skipped:
         print(f"Skipped {len(skipped)} entries with no sequence yet, e.g. "
               f"{', '.join(skipped[:3])}")
@@ -117,15 +131,23 @@ def cmd_ingest(args) -> int:
     return 0
 
 
+REPORT_VIEWS = {
+    # name on the command line -> (view, how to sort it)
+    "summary": ("iptm_by_job", "species, isoform, copies"),
+    "seeds": ("iptm_by_seed", "species, isoform, copies, seed"),
+    "models": ("best_models", "species, isoform, copies"),
+    "todo": ("missing_predictions", "species, copies"),
+}
+
+
 def cmd_report(args) -> int:
-    """Print the best model of each job as a table (or CSV with --csv)."""
+    """Print a table of results (or CSV with --csv)."""
+    view, order = REPORT_VIEWS[args.view]
     conn = db.connect(args.db)
-    rows = conn.execute(
-        "SELECT * FROM best_models ORDER BY species, isoform, copies"
-    ).fetchall()
+    rows = conn.execute(f"SELECT * FROM {view} ORDER BY {order}").fetchall()
     conn.close()
     if not rows:
-        print("No results in the database yet. Run 'mura ingest' first.")
+        print(f"Nothing to show in '{args.view}' yet. Run 'mura ingest' first.")
         return 0
     headers = rows[0].keys()
     if args.csv:
@@ -233,7 +255,14 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--copies", type=int, nargs="+", default=list(jobs.DEFAULT_COPIES),
                    help="oligomeric states to predict (default: 1 2 3 4)")
     p.add_argument("--seeds", type=int, nargs="+", default=list(jobs.DEFAULT_SEEDS),
-                   help="AF3 model seeds (default: 1)")
+                   help="AF3 model seeds (default: "
+                        f"{' '.join(str(s) for s in jobs.DEFAULT_SEEDS)}). All of them "
+                        "go in one input file, so the MSA is searched once")
+    p.add_argument("--only", nargs="+", metavar="MURA_ID",
+                   help="only these entries, e.g. for a small test batch")
+    p.add_argument("--reuse-msa", type=Path, default=None, metavar="OUTPUTS_DIR",
+                   help="reuse alignments from an earlier run's outputs folder "
+                        "where a *_data.json for the job is found there")
     p.set_defaults(func=cmd_make_jobs)
 
     p = sub.add_parser(
@@ -277,7 +306,11 @@ def build_parser() -> argparse.ArgumentParser:
     add_db_option(p)
     p.set_defaults(func=cmd_ingest)
 
-    p = sub.add_parser("report", help="print the best model per job")
+    p = sub.add_parser("report", help="print a table of results")
+    p.add_argument("view", nargs="?", default="summary", choices=sorted(REPORT_VIEWS),
+                   help="summary: ipTM mean and spread across seeds (default); "
+                        "seeds: one row per seed; models: the top-ranked model per "
+                        "job; todo: predictions not run yet")
     p.add_argument("--csv", action="store_true", help="print as CSV instead of a table")
     add_db_option(p)
     p.set_defaults(func=cmd_report)

@@ -100,6 +100,37 @@ FROM prediction_runs r
 LEFT JOIN species s ON s.mura_id = r.mura_id
 WHERE r.is_top_ranked = 1;
 
+-- ipTM across seeds and samples, which is the point of running three seeds:
+-- a borderline score that is reproducible means something different from one
+-- that swings by 0.3 between seeds. Only counts predictions we parsed
+-- ourselves, since sheet values have no seed behind them.
+-- SQLite has no stdev(), so spread is max - min.
+CREATE VIEW IF NOT EXISTS iptm_by_job AS
+SELECT s.mura_id, s.species, s.clade, s.phylum, s.isoform, r.copies, r.source,
+       count(*)                AS n_models,
+       count(DISTINCT r.seed)  AS n_seeds,
+       round(avg(r.iptm), 3)   AS mean_iptm,
+       round(min(r.iptm), 3)   AS min_iptm,
+       round(max(r.iptm), 3)   AS max_iptm,
+       round(max(r.iptm) - min(r.iptm), 3) AS iptm_spread,
+       round(max(r.ranking_score), 3)      AS best_ranking_score
+FROM prediction_runs r
+LEFT JOIN species s ON s.mura_id = r.mura_id
+WHERE r.metrics_source = 'output_files'
+GROUP BY r.mura_id, r.copies, r.source;
+
+-- Same again, but one row per seed, for when a job looks unstable and you want
+-- to see which seed disagreed.
+CREATE VIEW IF NOT EXISTS iptm_by_seed AS
+SELECT s.mura_id, s.species, s.isoform, r.copies, r.source, r.seed,
+       count(*)              AS n_samples,
+       round(avg(r.iptm), 3) AS mean_iptm,
+       round(max(r.iptm), 3) AS best_iptm
+FROM prediction_runs r
+LEFT JOIN species s ON s.mura_id = r.mura_id
+WHERE r.metrics_source = 'output_files'
+GROUP BY r.mura_id, r.copies, r.source, r.seed;
+
 -- What still needs running: every species/copy-number combination that has no
 -- prediction from parsed output files yet. Edit the copies list to taste.
 CREATE VIEW IF NOT EXISTS missing_predictions AS

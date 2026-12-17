@@ -192,16 +192,35 @@ def collect_local_results(folder: Path) -> list[PredictionResult]:
     return results
 
 
+def find_job_folders(root: Path, source: str) -> list[Path]:
+    """Find every AF3 job folder at or below ``root``, however deep.
+
+    The nesting varies: an unzipped server download is one folder of files,
+    while a Slurm array run is ``outputs/task-0001/<job name>/seed-N_sample-M/``,
+    so a job folder can be two or more levels down. Rather than guess the
+    depth, look for the files AF3 writes and take their folder.
+    """
+    if not root.exists():
+        raise FileNotFoundError(f"No such folder: {root}")
+    folders: set[Path] = set()
+    if source == "af_server":
+        # The summary files sit directly in the job folder.
+        for path in root.rglob("fold_*_summary_confidences_*.json"):
+            folders.add(path.parent)
+    else:
+        # The job folder is the parent of the seed-N_sample-M directories.
+        for path in root.rglob("seed-*_sample-*"):
+            if path.is_dir() and _LOCAL_DIR.match(path.name):
+                folders.add(path.parent)
+    return sorted(folders)
+
+
 def collect_results(root: Path, source: str) -> list[PredictionResult]:
-    """Read every job folder under ``root`` (one folder per AF3 job)."""
+    """Read every AF3 job folder at or below ``root``."""
     collect = collect_server_results if source == "af_server" else collect_local_results
     results = []
-    folders = [p for p in sorted(root.iterdir()) if p.is_dir()] if root.is_dir() else []
-    for folder in folders:
+    for folder in find_job_folders(root, source):
         results.extend(collect(folder))
-    # Also allow pointing straight at a single job folder.
-    if not results:
-        results.extend(collect(root))
     return results
 
 
