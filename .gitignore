@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+.pytest_cache/
+build/
+dist/
+
+# Data and results: too big and too changeable for git.
+# Keep them in data/ (or on the HPC scratch space) and back them up separately.
+data/*
+!data/README.md
+*.db
+*.sqlite
+*.zip
+*.cif
+*.cif.gz
+
+# Editors / OS
+.DS_Store
+.vscode/
+.idea/
