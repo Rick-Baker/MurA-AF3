@@ -91,7 +91,41 @@ The `isoform` column accepts any of the names used in the literature
 (`MurA`, `MurA1`, `MurAA`, `MurZ`, `MurA2`, `MurA3`) and files each one into
 the right family while remembering what you typed.
 
-### Step 2 — load edits back into the database
+### Step 2 — fill in the sequences you don't have yet
+
+108 of the 486 rows in the sheet have no sequence or accession. To look them
+up in UniProt:
+
+```bash
+uv run mura fill-sequences data/species.csv
+```
+
+This writes `data/species_with_candidates.csv` (your table, with the gaps
+filled) and `data/uniprot_candidates.csv` (the evidence for each one:
+accession, protein and gene name, organism and taxid, length, Swiss-Prot or
+TrEMBL, and a link to the entry). **Your input file is never changed, and a
+row that already has a sequence is never touched.**
+
+Everything it adds is a candidate. Each filled row says
+`CANDIDATE - UNVERIFIED` in its notes column, with the accession and the
+UniProt link, so nothing can pass for checked data by accident. The command
+prints the ones that need your eye — a renamed organism, a strain that doesn't
+match, an unusual length, or a second copy where the table expects one gene.
+Check those against the links, then move the rows you're happy with into
+`data/species.csv` and drop the `CANDIDATE - UNVERIFIED` note.
+
+Why the isoform is decided by alignment and not by the gene name: `murZ` is
+also a historical synonym of *murA* in *E. coli* and others, and most
+unreviewed entries label both firmicute paralogs simply `murA`. So each hit is
+scored by percent identity against *S. aureus* N315 MurA1 (P84058), *S. aureus*
+N315 MurA2/MurZ (P65456) and *E. coli* K-12 MurA (P0A749). A firmicute hit is
+called MurA or MurZ only when one reference wins clearly; otherwise the isoform
+is left `unknown` and both scores are reported, rather than guessed.
+
+Responses are cached under `data/.uniprot-cache`, so re-running is quick and
+gives the same answer. Delete that folder to fetch everything fresh.
+
+### Step 3 — load edits back into the database
 
 `import-sheet` already did this once. Whenever you edit `data/species.csv`
 afterwards, load it again:
@@ -105,7 +139,7 @@ re-run. If a sequence has a typo or an ID is duplicated, you get one message
 listing every problem with its line number, and nothing is imported until it's
 fixed.
 
-### Step 3 — write the AF3 input files
+### Step 4 — write the AF3 input files
 
 ```bash
 uv run mura make-jobs data/species.csv -o data/jobs
@@ -127,12 +161,12 @@ These files work both ways:
 Keep the `<mura_id>_x<copies>` job names: that's how results get linked back
 to the right species automatically.
 
-### Step 4 — run the predictions
+### Step 5 — run the predictions
 
 Still manual for now. `uv run mura submit` exists but stops with a message
 saying what we need to know about your HPC first.
 
-### Step 5 — read the results back in
+### Step 6 — read the results back in
 
 For jobs you ran on alphafoldserver.com, unzip each download into its own
 folder under `data/server_results/`, then:
@@ -152,7 +186,7 @@ ipTM and PAE matrices, clash flag) and stores every predicted model. Running
 it again on the same folder updates the rows instead of duplicating them, so
 it's safe to re-run whenever you download more.
 
-### Step 6 — look at what you have
+### Step 7 — look at what you have
 
 ```bash
 uv run mura report                 # a table of the best model per job
@@ -191,6 +225,7 @@ tells you at once if something broke.
 | Stage | Module | State |
 |---|---|---|
 | Species/sequence table | `src/mura/species_table.py`, `models.py` | working |
+| UniProt sequence lookup | `src/mura/uniprot.py` | working — output needs manual checking |
 | Google Sheet converter | `src/mura/sheet.py` | working |
 | Database | `src/mura/db.py` | working |
 | Job generation (AF3 JSON) | `src/mura/jobs.py` | working |
