@@ -106,3 +106,57 @@ Each change arrives as a pull request rather than straight onto `main`, so
 there's a readable history of what changed and why, and `main` always works.
 You can review it in the browser and click Merge. If a change turns out to be
 wrong, it can be reverted on its own without unpicking anything else.
+
+## The Google Sheet converter
+
+`src/mura/sheet.py` reads the "MurA variants" sheet exported as CSV and turns
+it into our own species table. It is deliberately written around the sheet as
+it actually is, rather than asking you to tidy the sheet first:
+
+* Two header rows, because four predictor columns appear twice (dimer and
+  tetramer ipTM) and row 2 says which is which.
+* Section rows like *Non-Firmicute — cocci* with nothing but a group name.
+  Every row beneath one gets that group as its `clade`.
+* The `#` column is only filled for the first paralog of an organism, so it is
+  ignored and rows are identified by species plus paralog plus locus tag.
+* Paralog labels vary: `MurAA`, `MurA-2`, `MurAA_1`, `Mura`, `Single Copy`,
+  `NoName`, `MurA?`, `MurZ (MurA2)`. Separators and copy numbers are stripped,
+  a `?` is recorded as `isoform_uncertain` rather than dropped, and a label
+  giving two names is accepted only when both names belong to the same family.
+  `MurA2/MurA` mixes the two families, so the isoform is left `unknown` and the
+  row is flagged — guessing there would quietly put a gene in the wrong group,
+  which is exactly the comparison the project is about.
+* Rows with no sequence yet are kept. `make-jobs` skips them and says how many.
+
+### Where the IDs come from
+
+The sheet has no ID column, so `mura_id` is generated: a four-letter species
+code plus the paralog label, e.g. `BSUB_MurAA`. Two things make that not
+unique, and both are handled by appending the locus tag:
+
+* Different organisms can share a code — *Enterococcus faecalis* and
+  *E. faecium* both give `EFAE`.
+* One organism can have two genes with the same label — *Bacillus
+  amyloliquefaciens* has two rows both labelled `MurA`, which become
+  `BAMY_MurA_RBAM_033920` and `BAMY_MurA_RBAM_034260`.
+
+Because the IDs come from the sheet's text, re-converting after renaming
+something in the sheet would produce different IDs, which would orphan the
+predictions already linked to the old ones. That is why the converter writes
+`data/species.csv` and the README says to treat that file as the master copy
+from then on. If you would rather pick the IDs yourself, edit them in that CSV
+once, before any predictions are ingested.
+
+## Keeping the ipTM values already in the sheet
+
+The sheet holds 719 ipTM values you have already collected, from four
+predictors. Those go into `prediction_runs` like any other result, with
+`metrics_source = 'sheet'` to say that the number was typed in by hand rather
+than parsed from AF3's output. It matters because those rows have an ipTM and
+nothing else — no pTM, no PAE, no seeds, no structure file — so a comparison
+that assumes full metrics would silently mislead. The `missing_predictions`
+view only counts results with `metrics_source = 'output_files'`, so sheet
+values never make a job look done.
+
+ColabFold and Chai results are recorded as their own `source` values. We don't
+parse those tools' output, so those rows will only ever come from the sheet.

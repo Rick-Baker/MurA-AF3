@@ -14,7 +14,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import db, ingest, jobs, species_table
+from . import db, ingest, jobs, sheet, species_table
 
 DEFAULT_DB = Path("data/mura.db")
 
@@ -47,10 +47,46 @@ def cmd_import_species(args) -> int:
     return 0
 
 
+def cmd_import_sheet(args) -> int:
+    """Convert the MurA variants Google Sheet export into our own table."""
+    imported = sheet.read_sheet(args.sheet)
+
+    for line_no, message in imported.errors:
+        print(f"  line {line_no}: SKIPPED - {message}", file=sys.stderr)
+    for line_no, message in imported.warnings:
+        print(f"  line {line_no}: check this - {message}", file=sys.stderr)
+
+    records = imported.records
+    print(f"Read {len(records)} rows for "
+          f"{len({r.species for r in records})} species from {args.sheet}")
+    if imported.errors:
+        print(f"  {len(imported.errors)} row(s) skipped (listed above)")
+    missing = imported.without_sequence
+    if missing:
+        print(f"  {len(missing)} row(s) have no sequence yet, kept so they can be filled in")
+
+    sheet.write_species_csv(records, args.output)
+    print(f"Wrote the species table to {args.output}")
+    print("That CSV is now the master copy: edit it from here on, not the sheet, "
+          "because the mura_id values are generated from the sheet's text.")
+
+    if not args.no_db:
+        conn = db.connect(args.db)
+        db.upsert_species(conn, records)
+        n = db.store_sheet_iptm(conn, imported.iptm_values)
+        conn.close()
+        print(f"Imported them into {args.db}, with {n} ipTM value(s) already in the sheet")
+    return 0
+
+
 def cmd_make_jobs(args) -> int:
     records = species_table.read_species_csv(args.csv)
     written = jobs.write_jobs(records, args.output, copies=args.copies, seeds=args.seeds)
+    skipped = [r.mura_id for r in records if not r.has_sequence]
     print(f"Wrote {len(written)} AF3 input files to {args.output}")
+    if skipped:
+        print(f"Skipped {len(skipped)} entries with no sequence yet, e.g. "
+              f"{', '.join(skipped[:3])}")
     print("Each file is one job: upload it to alphafoldserver.com, or pass it to AF3.")
     return 0
 
@@ -138,6 +174,18 @@ def build_parser() -> argparse.ArgumentParser:
     add_db_option(p)
     p.set_defaults(func=cmd_import_species)
 
+    p = sub.add_parser(
+        "import-sheet",
+        help="convert the MurA variants Google Sheet export into a species CSV",
+    )
+    p.add_argument("sheet", type=Path, help="the sheet exported as CSV")
+    p.add_argument("-o", "--output", type=Path, default=Path("data/species.csv"),
+                   help="where to write our own species CSV (default: data/species.csv)")
+    p.add_argument("--no-db", action="store_true",
+                   help="only write the CSV, don't touch the database")
+    add_db_option(p)
+    p.set_defaults(func=cmd_import_sheet)
+
     p = sub.add_parser("make-jobs", help="write AF3 input JSON files from a species CSV")
     p.add_argument("csv", type=Path, help="the species CSV file")
     p.add_argument("-o", "--output", type=Path, default=Path("data/jobs"),
@@ -178,6 +226,10 @@ def main(argv: list[str] | None = None) -> int:
         # Show a plain message rather than a Python traceback.
         print(f"Error: {exc}", file=sys.stderr)
         return 1
+    except BrokenPipeError:
+        # Happens when output is piped into something that stops reading,
+        # e.g. `mura report | head`. Not an error worth a traceback.
+        return 0
 
 
 if __name__ == "__main__":

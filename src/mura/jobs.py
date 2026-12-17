@@ -69,6 +69,8 @@ def write_jobs(records: list[Species], out_dir: Path, copies=DEFAULT_COPIES,
     out_dir.mkdir(parents=True, exist_ok=True)
     written = []
     for rec in records:
+        if not rec.has_sequence:
+            continue  # nothing to fold yet; cmd_make_jobs reports these
         for n in copies:
             job = build_af3_input(rec, n, seeds)
             path = out_dir / f"{job['name']}.json"

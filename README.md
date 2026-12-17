@@ -45,7 +45,34 @@ uv run mura --help
 
 Each command prints what it did. Nothing overwrites your data silently.
 
-### Step 1 — make a blank species table
+### Step 1 — bring in your species list
+
+Export the Overview tab of your "MurA variants" Google Sheet
+(File → Download → Comma-separated values), then:
+
+```bash
+uv run mura import-sheet "MurA variants - Overview.csv"
+```
+
+That reads the sheet as it is — two header rows, the section headings like
+*Non-Firmicute — cocci*, both paralogs of an organism, and the ipTM values you
+already have from the AF3 server, Longleaf, ColabFold and Chai — and writes
+`data/species.csv` plus the database. Nothing is thrown away: rows with no
+sequence yet are kept so they can be filled in, and the existing ipTM numbers
+are stored as results, marked as coming from the sheet rather than from parsed
+output files.
+
+Anything that needs your eye is printed with its line number, for example a
+paralog label like `MurA2/MurA` where the two names belong to different
+families. Those rows are kept with the isoform left as `unknown` rather than
+guessed.
+
+**After this, `data/species.csv` is the master copy — edit that, not the
+sheet.** The `mura_id` values are generated from the sheet's text, so renaming
+a species or a paralog there would change its ID, and IDs are what every
+prediction is linked to.
+
+To start from scratch instead of from the sheet:
 
 ```bash
 uv run mura species-template data/species.csv
@@ -64,15 +91,19 @@ The `isoform` column accepts any of the names used in the literature
 (`MurA`, `MurA1`, `MurAA`, `MurZ`, `MurA2`, `MurA3`) and files each one into
 the right family while remembering what you typed.
 
-### Step 2 — load it into the database
+### Step 2 — load edits back into the database
+
+`import-sheet` already did this once. Whenever you edit `data/species.csv`
+afterwards, load it again:
 
 ```bash
-uv run mura init-db                          # creates data/mura.db
 uv run mura import-species data/species.csv
 ```
 
-If a sequence has a typo or an ID is duplicated, you get one message listing
-every problem with its line number, and nothing is imported until it's fixed.
+Rows are matched on `mura_id` and updated, not duplicated, so this is safe to
+re-run. If a sequence has a typo or an ID is duplicated, you get one message
+listing every problem with its line number, and nothing is imported until it's
+fixed.
 
 ### Step 3 — write the AF3 input files
 
@@ -132,7 +163,17 @@ For anything more specific, query the database directly:
 
 ```bash
 sqlite3 data/mura.db "SELECT species, isoform, copies, iptm FROM best_models
-                      WHERE clade = 'Firmicutes' ORDER BY iptm DESC;"
+                      WHERE isoform = 'MurZ' AND copies = 4
+                      ORDER BY iptm DESC;"
+```
+
+Two views are there to save you writing joins: `best_models` (the top-ranked
+model of each job, with the species details attached) and
+`missing_predictions` (every species and copy number with no parsed AF3 result
+yet — i.e. what's left to run).
+
+```bash
+sqlite3 data/mura.db "SELECT count(*) FROM missing_predictions;"
 ```
 
 ## 3. Running the tests
@@ -150,6 +191,7 @@ tells you at once if something broke.
 | Stage | Module | State |
 |---|---|---|
 | Species/sequence table | `src/mura/species_table.py`, `models.py` | working |
+| Google Sheet converter | `src/mura/sheet.py` | working |
 | Database | `src/mura/db.py` | working |
 | Job generation (AF3 JSON) | `src/mura/jobs.py` | working |
 | Job execution on HPC | `src/mura/execute.py` | **not built** — needs your scheduler details |
@@ -163,9 +205,10 @@ Both are marked `TODO(Rick)` in the code:
 1. **Your HPC setup** — which scheduler (SLURM, PBS, SGE...), how AF3 is
    installed there, where the weights and sequence databases live, and the GPU
    queue name. Needed for `src/mura/execute.py`.
-2. **Your existing species list** — the ~300 species you've already collected,
-   in whatever format they're in now. We'll write a converter so you don't
-   retype anything. See `src/mura/species_table.py`.
+2. **The flagged isoform labels** — a few rows where the paralog label gives
+   two names from different families (`MurA2/MurA`, `MurA1/ MurZ`,
+   `MurA2/MurAA`, `MurA1/MurAB`). They're imported with the isoform left as
+   `unknown` until you say which family they belong to.
 
 ## Where things live
 
